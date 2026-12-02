@@ -6,6 +6,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -138,3 +139,87 @@ def test_proxy_selection_accepts_windows_style_bypass_entries(
     assert proxy_for("https://notes.example.invalid") == "http://127.0.0.1:8181"
     assert proxy_for("https://notes.example.test") is None
     assert proxy_for("https://127.0.0.1") is None
+
+
+@pytest.mark.parametrize("brokered", [False, True])
+def test_use_persists_session(config_root, monkeypatch, fake_broker, brokered):
+    _add_desktop(config_root)
+    path = config_root / "state.db"
+    monkeypatch.setenv("DSH_SESSION_ID", "session-'一'")
+    runner = CliRunner()
+    if brokered:
+        with fake_broker(path) as (_, before):
+            used = runner.invoke(main, ["use", "desktop"])
+            assert used.exit_code == 0, used.output
+        assert before == [None]
+    else:
+        used = runner.invoke(main, ["use", "desktop"])
+        assert used.exit_code == 0, used.output
+    current = runner.invoke(main, ["current"])
+    assert current.exit_code == 0, current.output
+    selected = json.loads(current.stdout)
+    assert (selected["name"], selected["source"]) == ("desktop", "session")
+
+
+@pytest.mark.parametrize("denied", [False, True])
+def test_use_broker_failure_does_not_write_locally(
+    config_root, monkeypatch, fake_broker, denied
+):
+    monkeypatch.setenv("DSH_SESSION_ID", "session")
+    path = config_root / "state.db"
+    if denied:
+        message = "database not allowed"
+        with fake_broker(path, error=message) as (address, before):
+            result = CliRunner().invoke(main, ["use", "server"])
+        assert before == [None]
+        assert message in result.stderr
+    else:
+        address = config_root / "absent.sock"
+        monkeypatch.setenv("DSH_SQLITE_BROKER", str(address))
+        result = CliRunner().invoke(main, ["use", "server"])
+    assert result.exit_code == 1
+    assert str(address) in result.stderr
+    assert not path.exists()
+
+
+def test_missing_state_is_not_created(tmp_path, monkeypatch):
+    path = tmp_path / "missing" / "state.db"
+    monkeypatch.setenv("DSH_SQLITE_BROKER", str(tmp_path / "absent.sock"))
+    assert get_session_instance(path, ("dsh", "session")) is None
+    assert not path.parent.exists()
+
+
+@pytest.mark.parametrize("outdated", [False, True])
+def test_old_or_incomplete_state_reads_as_empty(tmp_path, outdated):
+    path = tmp_path / "state.db"
+    session = ("dsh", "session")
+    set_session_instance(path, session, "server")
+    with closing(sqlite3.connect(path)) as db, db:
+        if outdated:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            db.execute(f"PRAGMA user_version = {version - 1}")
+        else:
+            db.execute("DROP TABLE sessions")
+    before = path.read_bytes()
+    assert get_session_instance(path, session) is None
+    assert path.read_bytes() == before
+    set_session_instance(path, session, "desktop")
+    assert get_session_instance(path, session) == "desktop"
+
+
+@pytest.mark.parametrize("brokered", [False, True])
+def test_newer_state_is_rejected_without_modifying_it(tmp_path, monkeypatch, brokered):
+    path = tmp_path / "state.db"
+    session = ("dsh", "session")
+    set_session_instance(path, session, "server")
+    with closing(sqlite3.connect(path)) as db, db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        db.execute(f"PRAGMA user_version = {version + 1}")
+    before = path.read_bytes()
+    if brokered:
+        monkeypatch.setenv("DSH_SQLITE_BROKER", str(tmp_path / "absent.sock"))
+    with pytest.raises(click.ClickException, match="Unsupported"):
+        get_session_instance(path, session)
+    with pytest.raises(click.ClickException, match="Unsupported"):
+        set_session_instance(path, session, "desktop")
+    assert path.read_bytes() == before

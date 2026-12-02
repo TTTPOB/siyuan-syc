@@ -22,7 +22,8 @@ configured instances. `syc sync INSTANCE ...` selects its instances directly;
 do not combine positional names with `-i`.
 
 - In DSH, run `syc use NAME` once per session. Later commands in the same
-  session need no flag.
+  session need no flag. If DSH sets `DSH_SQLITE_BROKER`, `use` writes through
+  that socket. A broker error is reported without a direct write.
 - Other hosts do not have per-session selection yet. Pass `-i NAME` on every
   command.
 - A subagent runs in its own session and does not inherit your `syc use`.

@@ -12,7 +12,9 @@ uv tool install https://github.com/TTTPOB/siyuan-syc/releases/download/v0.1.1/si
 Follow the [configuration guide](syc/skills/syc/DEPLOYMENT.md) to add an instance and,
 optionally, install the skill for DSH, Codex, Claude Code, or OpenCode.
 Per-session `syc use` currently supports DSH; other hosts select with `-i` or
-`SYC_INSTANCE`.
+`SYC_INSTANCE`. When DSH sets `DSH_SQLITE_BROKER`, `syc use` writes session state
+through that Unix socket and reports broker errors without writing directly.
+Without it, writes are local. Reads are always local and read-only.
 
 Use `syc instances` to list instances, `syc tools` to discover the selected
 instance's tools, and `syc describe TOOL --schema` before `syc call TOOL ARGS`.
