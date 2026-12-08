@@ -2,6 +2,7 @@ import json
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -14,7 +15,9 @@ from syc.config import BROWSER_USER_AGENT
 
 TEMPLATE = "Fichiers (%d/%d)<br>Blocs %d/%d<br>Octets %s/%s"
 SUCCESS = "Fichiers (0/1)<br>Blocs 0/0<br>Octets 0 B/5 kB"
+NEW_SUCCESS = "Fichiers (0/2)<br>Blocs 0/0<br>Octets 0 B/6 kB"
 FAILURE = "Échec de la synchronisation : opération en cours"
+PERFORM_OK = {"code": 0, "msg": "", "data": None}
 
 
 @dataclass
@@ -27,15 +30,14 @@ class Mock:
         before: tuple[int, str],
         after: tuple[int, str] | None = None,
         *,
-        perform_code: int = 0,
-        perform_msg: str = "",
+        perform: object = PERFORM_OK,
     ) -> None:
         self.replies.extend(
             [
                 {"code": 0, "data": {"conf": {"appearance": {"lang": "fr"}}}},
                 {"_kernel": {"150": TEMPLATE}},
                 sync_info(*before),
-                {"code": perform_code, "msg": perform_msg, "data": None},
+                perform,
             ]
         )
         if after is not None:
@@ -53,6 +55,10 @@ def sync_info(synced: int, stat: str) -> dict:
     }
 
 
+def version_info(version: str) -> dict:
+    return {"code": 0, "data": version}
+
+
 def attempt_paths(name: str) -> list[tuple[str, str]]:
     return [
         ("POST", f"/{name}/api/setting/getSection"),
@@ -61,6 +67,11 @@ def attempt_paths(name: str) -> list[tuple[str, str]]:
         ("POST", f"/{name}/api/sync/performSync"),
         ("POST", f"/{name}/api/sync/getSyncInfo"),
     ]
+
+
+def recovery_paths(name: str, polls: int) -> list[tuple[str, str]]:
+    paths = attempt_paths(name)
+    return paths[:-1] + [("POST", f"/{name}/api/system/version")] + paths[-1:] * polls
 
 
 @pytest.fixture
@@ -81,7 +92,14 @@ def server(config_root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]
             if not mock.replies:
                 self.send_error(500, "Unexpected request")
                 return
-            body = json.dumps(mock.replies.popleft()).encode()
+            reply = mock.replies.popleft()
+            if reply is None:
+                self.close_connection = True
+                return
+            if isinstance(reply, HTTPStatus):
+                self.send_error(reply)
+                return
+            body = json.dumps(reply).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -159,12 +177,102 @@ def test_sync_failure_reports_stat(
 
 
 def test_sync_stops_on_api_rejection(server: Mock) -> None:
-    server.attempt((1, SUCCESS), perform_code=-1, perform_msg="Missing field [upload]")
+    server.attempt((1, SUCCESS), perform={"code": -1, "msg": "Missing field [upload]"})
     result = CliRunner().invoke(main, ["sync"])
     assert result.exit_code == 1, result.output
     payload = json.loads(result.stdout)
     assert payload["isError"] is True
     assert "Missing field [upload]" in payload["content"][0]["text"]
+    assert server.paths() == attempt_paths("server")[:-1]
+
+
+@pytest.mark.parametrize(("stat", "ok"), [(NEW_SUCCESS, True), (FAILURE, False)])
+def test_sync_checks_advanced_state_after_disconnect(
+    server: Mock, monkeypatch: pytest.MonkeyPatch, stat: str, ok: bool
+) -> None:
+    monkeypatch.setattr("syc.sync.POLL_INTERVAL", 0)
+    server.attempt((2, SUCCESS), perform=None)
+    server.replies.extend(
+        [
+            version_info("3.8.11"),
+            sync_info(1, stat),
+            sync_info(3, SUCCESS),
+            None,
+            sync_info(4, stat),
+        ]
+    )
+
+    result = CliRunner().invoke(main, ["sync"])
+
+    assert result.exit_code == (0 if ok else 1), result.output
+    payload = json.loads(result.stdout)
+    [attempt] = payload["structuredContent"]["instances"]
+    assert attempt["ok"] is ok
+    assert stat in attempt["message"]
+    assert server.paths() == recovery_paths("server", 4)
+
+
+@pytest.mark.parametrize(
+    ("version", "synced"),
+    [("3.8.11", 1), ("3.8.11", 2), ("3.8.12-beta.1", 2), ("unknown", 2)],
+)
+def test_sync_reports_unknown_after_recovery_timeout(
+    server: Mock, monkeypatch: pytest.MonkeyPatch, version: str, synced: int
+) -> None:
+    now = 0.0
+
+    def advance_clock(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr("syc.sync.monotonic", lambda: now)
+    monkeypatch.setattr("syc.sync.sleep", advance_clock)
+    server.attempt((1, SUCCESS), perform=None)
+    server.replies.extend(
+        [version_info(version), sync_info(synced, SUCCESS), sync_info(synced, SUCCESS)]
+    )
+
+    result = CliRunner().invoke(main, ["sync", "--recovery-timeout", "1"])
+
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    [attempt] = payload["structuredContent"]["instances"]
+    assert attempt["ok"] is False
+    assert "Sync request connection was interrupted" in attempt["message"]
+    assert "within 1s. Outcome unknown." in attempt["message"]
+    assert "SiYuan /api/sync/performSync: RemoteProtocolError" in attempt["message"]
+    assert now == 1
+    assert server.paths() == recovery_paths("server", 2)
+
+
+@pytest.mark.parametrize("version", ["3.8.12", "3.9.0-alpha.1"])
+@pytest.mark.parametrize(
+    ("synced", "stat", "ok"), [(2, SUCCESS, True), (1, FAILURE, False)]
+)
+def test_sync_new_versions_publish_terminal_state(
+    server: Mock, version: str, synced: int, stat: str, ok: bool
+) -> None:
+    server.attempt((1, SUCCESS), perform=None)
+    server.replies.extend([version_info(version), sync_info(synced, stat)])
+
+    result = CliRunner().invoke(main, ["sync"])
+
+    assert result.exit_code == (0 if ok else 1), result.output
+    [attempt] = json.loads(result.stdout)["structuredContent"]["instances"]
+    assert attempt["ok"] is ok
+    assert stat in attempt["message"]
+    assert server.paths() == recovery_paths("server", 1)
+
+
+@pytest.mark.parametrize("status", [HTTPStatus.FORBIDDEN, HTTPStatus.BAD_GATEWAY])
+def test_sync_stops_on_http_error(server: Mock, status: HTTPStatus) -> None:
+    server.attempt((1, SUCCESS), perform=status)
+
+    result = CliRunner().invoke(main, ["sync"])
+
+    assert result.exit_code == 1, result.output
+    [attempt] = json.loads(result.stdout)["structuredContent"]["instances"]
+    assert attempt["message"] == f"SiYuan /api/sync/performSync: HTTP {status.value}"
     assert server.paths() == attempt_paths("server")[:-1]
 
 

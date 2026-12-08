@@ -10,6 +10,10 @@ import httpx2
 from .config import Instance
 
 
+class TransportFailure(click.ClickException):
+    """A failed HTTP exchange without a definitive HTTP response."""
+
+
 def proxy_for(url: str) -> str | None:
     endpoint = urlsplit(url)
     # Let urllib interpret bypass entries instead of parsing every entry as a URL.
@@ -35,6 +39,8 @@ def request(
         raise click.ClickException(
             f"SiYuan {endpoint}: HTTP {exc.response.status_code}"
         ) from None
+    except httpx2.TransportError as exc:
+        raise TransportFailure(f"SiYuan {endpoint}: {type(exc).__name__}") from exc
     except (httpx2.RequestError, httpx2.InvalidURL, UnicodeError) as exc:
         raise click.ClickException(f"SiYuan {endpoint}: {type(exc).__name__}") from None
     return response

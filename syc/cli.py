@@ -164,8 +164,16 @@ def call(ctx: Context, tool: str, args: str) -> None:
 
 @main.command()
 @click.argument("names", nargs=-1, metavar="[INSTANCE ...]")
+@click.option(
+    "--recovery-timeout",
+    type=click.IntRange(min=1),
+    default=900,
+    show_default=True,
+    metavar="SECONDS",
+    help="Wait this long per instance to verify sync after a transport error.",
+)
 @pass_context
-def sync(ctx: Context, names: tuple[str, ...]) -> None:
+def sync(ctx: Context, names: tuple[str, ...], recovery_timeout: int) -> None:
     """Sync the selected instance or the given instances in order; stop on failure."""
     from .sync import sync_instance
 
@@ -186,7 +194,7 @@ def sync(ctx: Context, names: tuple[str, ...]) -> None:
     for name, source, instance in targets:
         click.echo(f"syc: instance={name} ({source})", err=True)
         try:
-            ok, message = sync_instance(instance)
+            ok, message = sync_instance(instance, recovery_timeout=recovery_timeout)
         except click.ClickException as exc:
             ok, message = False, exc.format_message()
         attempts.append({"instance": name, "ok": ok, "message": message})

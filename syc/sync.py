@@ -2,17 +2,20 @@
 
 import json
 import re
+from time import monotonic, sleep
 from urllib.parse import quote
 
 import click
 
 from .config import Instance
-from .transport import api_error, request
+from .transport import TransportFailure, api_error, request
 
 GET_INFO = "/api/sync/getSyncInfo"
+GET_VERSION = "/api/system/version"
 PERFORM = "/api/sync/performSync"
 GET_SECTION = "/api/setting/getSection"
 LAN_TRAFFIC = '<br data-type="lanSyncTraffic">'
+POLL_INTERVAL = 5
 
 
 def _json_request(
@@ -76,12 +79,68 @@ def _success_pattern(instance: Instance) -> re.Pattern[str]:
     )
 
 
-def sync_instance(instance: Instance) -> tuple[bool, str]:
+def _reports_last_success(version: object) -> bool:
+    if not isinstance(version, str):
+        return False
+    match = re.fullmatch(
+        r"([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version
+    )
+    if not match:
+        return False
+    major, minor, patch, prerelease = match.groups()
+    # Since 3.8.12, synced is only written on success (780134d707, siyuan#21644).
+    return (int(major), int(minor), int(patch), prerelease is None) >= (3, 8, 12, True)
+
+
+def _wait_for_sync(
+    instance: Instance, before: tuple[int, str], recovery_timeout: int
+) -> tuple[int, str] | None:
+    deadline = monotonic() + recovery_timeout
+    try:
+        version = _api_post(instance, GET_VERSION, {})
+    except TransportFailure:
+        # Use the older, stricter rule if the version cannot be read.
+        version = None
+    reports_last_success = _reports_last_success(version)
+    while True:
+        try:
+            state = _state(instance)
+        except TransportFailure:
+            pass
+        else:
+            advanced = state[0] > before[0]
+            changed = state[1] != before[1]
+            # Old releases advance synced at startup, so an identical stat is inconclusive.
+            # A successful auto-sync can also update the state and send the changes.
+            complete = (
+                (advanced or changed)
+                if reports_last_success
+                else (advanced and changed)
+            )
+            if complete:
+                return state
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return None
+        sleep(min(POLL_INTERVAL, remaining))
+
+
+def sync_instance(instance: Instance, *, recovery_timeout: int) -> tuple[bool, str]:
     pattern = _success_pattern(instance)
     before = _state(instance)
     # performSync blocks until the sync finishes; a first sync can take minutes.
-    _api_post(instance, PERFORM, {}, timeout=600)
-    after = _state(instance)
+    try:
+        _api_post(instance, PERFORM, {}, timeout=600)
+    except TransportFailure as exc:
+        after = _wait_for_sync(instance, before, recovery_timeout)
+        if after is None:
+            message = (
+                "Sync request connection was interrupted; sync was not confirmed "
+                f"within {recovery_timeout}s. Outcome unknown. {exc.format_message()}"
+            )
+            return False, message
+    else:
+        after = _state(instance)
     synced, stat = after
     if synced != before[0] and pattern.fullmatch(stat.partition(LAN_TRAFFIC)[0]):
         return True, stat

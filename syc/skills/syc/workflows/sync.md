@@ -25,5 +25,17 @@ first failure. Do not combine positional names with `-i`.
    that sync is enabled, the instance is logged in to a SiYuan account, and a
    sync provider is configured.
 
+A large sync can run for minutes, and a proxy in front of the instance may
+drop the HTTP connection while SiYuan keeps syncing. When the connection drops,
+`syc` does not resend the request. It polls the instance's sync status until
+that sync finishes, for up to 900 seconds per instance by default. Change the
+limit with `--recovery-timeout SECONDS`. HTTP and API errors still fail
+immediately.
+
+Exit 1 therefore means the sync failed or its outcome is unknown; a message
+with `Outcome unknown` means no result appeared within the limit. Either way,
+stop and report it. Do not sync a replica after it: the replica may pull stale
+data.
+
 For a status-only check, use `syc call sync '{"action":"status"}'` on the
 selected instance.
