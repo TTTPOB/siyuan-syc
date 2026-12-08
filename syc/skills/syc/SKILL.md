@@ -61,6 +61,29 @@ pick an instance arbitrarily to recover.
 | Sync after a batch of writes, or push from a writer then pull on a replica | [workflows/sync.md](workflows/sync.md) |
 | Install, configure, HTTP 403 or connection errors | [DEPLOYMENT.md](DEPLOYMENT.md) |
 
+## Notebook names and IDs
+
+Every notebook parameter, in `syc daily` and in MCP tools, takes a notebook
+ID such as `20260101000000-aaaaaaa`, never a name. To turn a name the user
+gave into an ID, list the notebooks on the same instance:
+
+```sh
+syc call notebook '{"action":"list"}'
+```
+
+The text result has one line per notebook:
+
+```text
+- journal (id: 20260101000000-aaaaaaa, icon: , closed: false)
+- project notes (id: 20260101000001-bbbbbbb, icon: , closed: false)
+```
+
+Match the whole name exactly. Names can contain spaces and other characters,
+two notebooks may share a name, and a notebook can be renamed while its ID
+stays the same. If no notebook or more than one matches, show the user the
+list and ask. Look the ID up on each instance you use: the same notebook name
+can have a different ID on another instance.
+
 ## Daily notes
 
 To find the daily note for a date, run `syc daily` instead of guessing paths
@@ -81,8 +104,7 @@ daily_notebook = "20260101000000-aaaaaaa"   # example ID
 ```
 
 If neither is set, the command fails with exit 2. Ask the user which notebook
-holds daily notes, or list notebooks with `syc call notebook '{"action":"list"}'`
-and confirm with the user. Do not guess.
+holds daily notes and resolve its ID as described above. Do not guess.
 
 The output lists every `candidates` entry with `id`, `hpath`, `title`, and
 `has_attr` (the document carries the date attribute). `id` is the note SiYuan
