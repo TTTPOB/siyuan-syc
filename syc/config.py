@@ -26,6 +26,7 @@ class Instance:
     url: str
     headers_file: Path
     user_agent: str = field(default=BROWSER_USER_AGENT, repr=False)
+    daily_notebook: str | None = None
 
     def headers(self) -> dict[str, str]:
         try:
@@ -97,8 +98,18 @@ def load_instances(root: Path) -> dict[str, Instance]:
             raise click.ClickException(
                 f"Instance {name!r}: user_agent must be a non-empty single line"
             )
+        daily_notebook = entry.get("daily_notebook")
+        if daily_notebook is not None and (
+            not isinstance(daily_notebook, str) or not daily_notebook.strip()
+        ):
+            raise click.ClickException(
+                f"Instance {name!r}: daily_notebook must be a non-empty notebook ID"
+            )
         instances[name] = Instance(
-            url.rstrip("/"), root / Path(headers_file).expanduser(), user_agent
+            url.rstrip("/"),
+            root / Path(headers_file).expanduser(),
+            user_agent,
+            daily_notebook=daily_notebook,
         )
     return instances
 

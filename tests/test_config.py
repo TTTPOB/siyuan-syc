@@ -106,6 +106,23 @@ def test_headers_are_loaded_at_call_time_and_user_agent_wins(config_root: Path) 
     assert instance.headers()["Authorization"] == "example2"
 
 
+def test_daily_notebook_is_optional_and_instance_specific(config_root: Path) -> None:
+    _add_desktop(config_root)
+    with (config_root / "config.toml").open("a", encoding="utf-8") as handle:
+        handle.write('daily_notebook = "20260101000000-aaaaaaa"\n')
+    entries = load_instances(config_root)
+    assert entries["server"].daily_notebook is None
+    assert entries["desktop"].daily_notebook == "20260101000000-aaaaaaa"
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "123"])
+def test_daily_notebook_rejects_invalid_config(config_root: Path, value: str) -> None:
+    with (config_root / "config.toml").open("a", encoding="utf-8") as handle:
+        handle.write(f"daily_notebook = {value}\n")
+    with pytest.raises(click.ClickException, match="'server': daily_notebook"):
+        load_instances(config_root)
+
+
 def test_headers_file_expands_home(
     config_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

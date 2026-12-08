@@ -55,10 +55,49 @@ pick an instance arbitrarily to recover.
 
 | Task | Read |
 |---|---|
+| Find the daily note for a date | `syc daily` (below) |
 | Notes, blocks, search, SQL, databases, any other MCP tool | [workflows/mcp.md](workflows/mcp.md) |
 | Put a local file into a note; view or save an attachment | [workflows/assets.md](workflows/assets.md) |
 | Sync after a batch of writes, or push from a writer then pull on a replica | [workflows/sync.md](workflows/sync.md) |
 | Install, configure, HTTP 403 or connection errors | [DEPLOYMENT.md](DEPLOYMENT.md) |
+
+## Daily notes
+
+To find the daily note for a date, run `syc daily` instead of guessing paths
+with SQL or search:
+
+```sh
+syc daily              # today, in this machine's time zone
+syc daily 2026-01-15
+syc daily 2026-01-15 --notebook 20260101000000-aaaaaaa   # example ID
+```
+
+The notebook comes from `--notebook BOX_ID`, then from `daily_notebook` under
+the instance in the syc config:
+
+```toml
+[instances.server]
+daily_notebook = "20260101000000-aaaaaaa"   # example ID
+```
+
+If neither is set, the command fails with exit 2. Ask the user which notebook
+holds daily notes, or list notebooks with `syc call notebook '{"action":"list"}'`
+and confirm with the user. Do not guess.
+
+The output lists every `candidates` entry with `id`, `hpath`, `title`, and
+`has_attr` (the document carries the date attribute). `id` is the note SiYuan
+itself selects. Several candidates can share one path; tell them apart by ID,
+never by path. An empty list is a successful lookup with exit 0. When SiYuan
+cannot choose between same-named documents, `id` and `hpath` are `null` and
+`unresolved` holds SiYuan's message. If `requested_notebook` appears, SiYuan
+redirects daily notes from that notebook to `notebook`.
+
+`syc daily` is read-only. Add `--create` only when the user wants the note
+created: it creates the note for that date only when there are no candidates
+and adds `"created": true`. To write into a note, pass its ID to the MCP
+`document` or `block` tools. The MCP `dailynote` tool only works on the
+server's today and creates the note as a side effect, so use it only when the
+user wants that behaviour.
 
 ## Rules for every command
 

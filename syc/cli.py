@@ -3,6 +3,7 @@
 import json
 import sys
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -212,6 +213,38 @@ def sync(ctx: Context, names: tuple[str, ...], recovery_timeout: int) -> None:
     )
     if is_error:
         raise click.exceptions.Exit(1)
+
+
+@main.command()
+@click.argument("day", required=False, metavar="[YYYY-MM-DD]")
+@click.option("--notebook", metavar="BOX_ID", help="Override the daily notebook.")
+@click.option("--create", is_flag=True, help="Create the note if no candidates exist.")
+@pass_context
+def daily(ctx: Context, day: str | None, notebook: str | None, create: bool) -> None:
+    """Find daily notes for a date (today by default)."""
+    from .daily import daily_note
+
+    if day is None:
+        target = date.today()
+    else:
+        try:
+            target = date.fromisoformat(day)
+            if target.isoformat() != day:
+                raise ValueError
+        except ValueError:
+            raise click.BadParameter(
+                "expected a date in YYYY-MM-DD format", param_hint="YYYY-MM-DD"
+            ) from None
+
+    name, _, instance = ctx.resolve(report=True)
+    if notebook is None:
+        notebook = instance.daily_notebook
+    if not notebook or not notebook.strip():
+        raise click.UsageError(
+            f"Specify --notebook BOX_ID or set daily_notebook under "
+            f"[instances.{name}] in config.toml."
+        )
+    _json(daily_note(instance, notebook, target, create=create))
 
 
 @main.group()
