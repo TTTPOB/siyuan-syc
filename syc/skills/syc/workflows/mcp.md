@@ -63,6 +63,26 @@ A tool error exits with 1 and keeps the result on stdout:
 Fix the arguments from the message instead of rerunning the same call. Image or
 other binary content blocks carry a local `path` in place of base64 data.
 
+## Read a whole document
+
+Pass the document ID to `block get_kramdown`. It returns the body and keeps
+block references in SiYuan syntax such as `((id "anchor"))`.
+
+Good: read the body in a single call.
+
+```sh
+syc call block '{"action":"get_kramdown","id":"20250101120000-abcdefg"}'
+```
+
+Bad: `document get` returns metadata only. MCP `export md` expands block
+references recursively into footnotes, which can make the result large enough
+for the agent's tool output to be truncated.
+
+```sh
+syc call document '{"action":"get","id":"20250101120000-abcdefg"}'
+syc call export '{"action":"md","id":"20250101120000-abcdefg"}'
+```
+
 ## Find documents and blocks
 
 - Use `search` for keywords and the read-only `sql` tool for structure. Run
