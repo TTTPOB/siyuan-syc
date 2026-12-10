@@ -6,7 +6,7 @@ attachments, and sync instances over HTTP. It requires Python 3.11 or later.
 Install the release wheel:
 
 ```sh
-uv tool install https://github.com/TTTPOB/siyuan-syc/releases/download/v0.1.3/siyuan_syc-0.1.3-py3-none-any.whl
+uv tool install https://github.com/TTTPOB/siyuan-syc/releases/download/v0.1.4/siyuan_syc-0.1.4-py3-none-any.whl
 ```
 
 Follow the [configuration guide](syc/skills/syc/DEPLOYMENT.md) to add an instance and,
