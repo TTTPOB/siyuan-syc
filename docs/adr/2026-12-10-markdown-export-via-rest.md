@@ -18,4 +18,4 @@
 
 REST 命令是临时绕行方案。等上游 SiYuan MCP `export md` 支持指定引用模式后，切回 MCP 工具，并弃用或移除 `syc export md`。
 
-上游 issue：待补充
+上游 issue：[siyuan-note/siyuan#22019](https://github.com/siyuan-note/siyuan/issues/22019)。跟踪：[#1](https://github.com/TTTPOB/siyuan-syc/issues/1)。
