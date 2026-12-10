@@ -48,6 +48,16 @@ lookups and calls the create API only when there are no candidates, then adds
 `"created": true` after reading the note back. Without `--create`, an empty
 list is a successful lookup when SiYuan reports no ambiguity.
 
+## Markdown export
+
+Use `syc export md ID` to export clean Markdown for another tool such as
+Pandoc. Block references become anchor text, not footnotes. Stdout contains
+`hpath` and `content`. Add `-o PATH` to write a new file without overwriting
+an existing one; stdout then contains `hpath`, `path`, and `bytes`.
+
+To read a note, use `syc call block '{"action":"get_kramdown","id":"20250101120000-abcdefg"}'`
+with the document ID instead. `document get` returns metadata only.
+
 ## Sync
 
 After a batch of writes, run `syc sync` once on the selected instance. To push

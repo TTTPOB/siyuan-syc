@@ -285,6 +285,25 @@ def get(ctx: Context, asset: str, output: Path | None, temp: bool) -> None:
     _json(get_asset(instance, asset, output))
 
 
+@main.group()
+def export() -> None:
+    """Export documents for use outside SiYuan."""
+
+
+@export.command()
+@click.argument("id")
+@click.option(
+    "-o", "output", type=click.Path(dir_okay=False, path_type=Path), metavar="PATH"
+)
+@pass_context
+def md(ctx: Context, id: str, output: Path | None) -> None:
+    """Export Markdown with block references rendered as anchor text."""
+    from .export import export_markdown
+
+    _, _, instance = ctx.resolve(report=True)
+    _json(export_markdown(instance, id, output))
+
+
 @main.command()
 @click.argument("host", type=click.Choice(["dsh", "codex", "claude", "opencode"]))
 @click.option("--remove", is_flag=True, help="Remove the bundled skill.")

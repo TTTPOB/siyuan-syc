@@ -83,6 +83,21 @@ syc call document '{"action":"get","id":"20250101120000-abcdefg"}'
 syc call export '{"action":"md","id":"20250101120000-abcdefg"}'
 ```
 
+## Export Markdown for another tool
+
+Use `syc export md ID` when you need clean Markdown for a tool such as Pandoc.
+It renders block references as anchor text without expanding them into
+footnotes. To read a note, prefer `block get_kramdown` instead.
+
+```sh
+syc export md 20250101120000-abcdefg
+syc export md 20250101120000-abcdefg -o example.md
+```
+
+By default stdout contains `hpath` and `content`. With `-o PATH`, the command
+writes Markdown to a new file without overwriting an existing one and prints
+`hpath`, `path`, and `bytes` on stdout.
+
 ## Find documents and blocks
 
 - Use `search` for keywords and the read-only `sql` tool for structure. Run

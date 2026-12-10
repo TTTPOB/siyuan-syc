@@ -6,9 +6,9 @@ description: Read and edit SiYuan (思源笔记) notes, upload or download note 
 # SiYuan with syc
 
 `syc` runs official SiYuan MCP tools and uses HTTP for local-file attachment
-transfer and sync. Commands print JSON on stdout. Commands that reach an
-instance also print `syc: instance=<name> (<source>)` on stderr for each
-instance they attempt.
+transfer, Markdown export, and sync. Commands print JSON on stdout. Commands
+that reach an instance also print `syc: instance=<name> (<source>)` on stderr
+for each instance they attempt.
 
 If `syc` is missing, no instance is configured, or requests fail with HTTP
 errors, read [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -56,6 +56,8 @@ pick an instance arbitrarily to recover.
 | Task | Read |
 |---|---|
 | Find the daily note for a date | `syc daily` (below) |
+| Read a whole document body | [`block get_kramdown`](workflows/mcp.md#read-a-whole-document) |
+| Export clean Markdown for another tool | [`syc export md`](workflows/mcp.md#export-markdown-for-another-tool) |
 | Notes, blocks, search, SQL, databases, any other MCP tool | [workflows/mcp.md](workflows/mcp.md) |
 | Put a local file into a note; view or save an attachment | [workflows/assets.md](workflows/assets.md) |
 | Sync after a batch of writes, or push from a writer then pull on a replica | [workflows/sync.md](workflows/sync.md) |
